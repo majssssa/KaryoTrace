@@ -1,68 +1,77 @@
-# KaryoTrace 使用教程
+# KaryoTrace user guide
 
-KaryoTrace（命令名 `KT`）用多个现代基因组重建祖先染色体，也能把新物种的基因投射到已有祖先核型。本文以 **KT 1.7.0** 和毛茛目为例。两条路线都使用核心集绘制核型图、共线性点图和拓扑图，最后在甘肃耧斗菜上绘制稳定基因对。
+[中文使用教程](README.zh-CN.md)
 
-| 你手上有什么？ | 从哪里开始？ |
+KaryoTrace (`KT`) reconstructs ancestral chromosomes from modern genomes and maps genes from additional species onto those chromosomes. This guide uses **KT 1.7.0** and genomes from the order Ranunculales. Choose a workflow based on the data you have.
+
+| Starting material | Workflow |
 | --- | --- |
-| 一套可用的 KT 祖先数据库，以及待分析物种的 GFF3 和蛋白序列 | [路线一：从投射到稳定基因对](#with-db) |
-| 参考物种的 GFF3 和蛋白序列，需要自己重建祖先核型 | [路线二：从祖先重建到稳定基因对](#from-genomes) |
+| A KT ancestral database and target genomes with GFF3 annotations and protein sequences | [Project genes onto an existing ancestor](#with-db) |
+| Annotated reference genomes from which you want to infer the ancestor | [Reconstruct the ancestor and build a database](#from-genomes) |
 
-### 先认识几个概念
+Both workflows use the core set to paint chromosomes, draw synteny dot plots, and compare loci and genomes. The final step compares Ranunculaceae with other sampled families in Ranunculales and draws stable locus pairs on *Aquilegia kansuensis*.
 
-| 名称 | 在分析中代表什么 |
+## Terms used in this guide
+
+| Term | Meaning |
 | --- | --- |
-| **参考物种、目标物种** | 参考物种共同提供重建祖先核型的证据。目标物种是希望投射到该核型并作图的基因组。两份清单可以有重叠。 |
-| **CAR 和祖先位点** | CAR 是重建得到的一条祖先染色体，如 `CAR2`。每个祖先位点有唯一 ID、所属 CAR 和在 CAR 上的排序。祖先坐标表示位点顺序，现代基因坐标用 bp。 |
-| **OG、HOG 和拷贝** | OG 是直系同源群。HOG（层级直系同源群）是在指定物种树节点上源于同一祖先基因的一组后代基因。一个家族可以解析出多个祖先位点，一个祖先位点在某个现代物种中也可对应多个基因。跨物种对照时保留 KT 的完整位点 ID。 |
-| **核心集与扩展集** | 核心集（`backbone`）保留通过多物种证据筛选的骨架位点。扩展集（`enriched`）纳入后续富集的位点，通常覆盖更多基因。两个集合分别排序。 |
-| **相对倍性** | 配置中的 `ploidy` 是以目标祖先为参照、由共线性深度等证据支持的物种拷贝数上限。例如预期一个祖先区段在两个物种中分别对应两段和四段，可分别填 `2`、`4`。相同的 `2:2` 比值本身不能确定上限该取 1 还是 2，还要结合祖先节点与重复事件。 |
+| Donor and target | Donor genomes supply the evidence used to reconstruct the ancestor. Target genomes contain the genes you want to place on that ancestor. A species can serve both roles. |
+| CAR and ancestral locus | A CAR is a reconstructed ancestral chromosome, such as `CAR2`. Each ancestral locus has a unique ID and a rank along its CAR. Modern coordinates are measured in base pairs. |
+| OG, HOG and copy | An orthogroup (OG) groups genes descended from one gene in the last common ancestor of the species being compared. A hierarchical orthogroup (HOG) traces descendants of one ancestral gene at a particular species-tree node. A family can yield multiple ancestral loci, and a modern species can retain several copies of a locus. Use the full KT locus ID when matching results. |
+| Core and extended sets | The core set (`backbone`) contains loci supported by the multi-species reconstruction. The extended set (`enriched`) adds loci during enrichment. Each set has its own locus order. |
+| Relative ploidy | The `ploidy` column sets a species-specific copy ceiling relative to the target ancestor. If synteny and duplication history support two copies of an ancestral segment in one species and four in another, enter `2` and `4`. A pairwise depth of 2:2 alone leaves the ancestral ceiling unresolved. |
 
-### 运行前准备
+## Prepare the working directory
 
-以下命令在 Linux 的 Bash 中运行。先确认 `KT --version` 显示 `KT 1.7.0`。如果已经配置好运行环境，可直接准备物种清单。
+Use Bash on Linux x86_64 with Conda initialized. Obtain `KaryoTrace-v1.7.0-linux-x86_64.tar.gz` from your release provider and place it in your analysis directory. Run all commands from that directory. Keep the species lists beside `./KT` and place each genome's inputs under `data/`. The existing-database example reads `ag/ranunculales/`. The reconstruction example builds `ag/new-ranunculales/`.
 
 <details>
-<summary>首次使用：准备 KT、OrthoFinder 和绘图环境</summary>
-
-以下示例假定已取得 `KaryoTrace-v1.7.0-linux-x86_64.tar.gz`，在压缩包所在目录执行。主环境运行 KT 重建和 R 绘图。OrthoFinder 3 用于建库及新物种投射，EGT 环境用于最后三个分析。
+<summary>First-time installation of KT and its three analysis environments</summary>
 
 ```bash
-# 解压 Linux x86_64 发布包，记录其中环境文件和可执行程序的位置。
+# Extract the Linux release.
 tar -xzf KaryoTrace-v1.7.0-linux-x86_64.tar.gz
-kt_pkg="$(pwd)/KaryoTrace-v1.7.0"
+# -x extracts the archive, -z reads gzip compression, and -f names the archive.
 
-# 根据发布包的环境文件安装重建和绘图依赖，其中包含 OrthoFinder 2.5.5。
-conda env create -f "$kt_pkg/environment.yml"
-# -f 指定发布包的环境定义；其中的环境名为 karyotrace。
+# Copy the executable into the analysis directory.
+install -m 755 KaryoTrace-v1.7.0/target/release/KT ./KT
+# -m 755 grants execute permission. ./KT is the local copy used below.
 
-# 为建库和投射单独安装 OrthoFinder 3 及其比对、建树工具。
-conda create -n kt-of3 -c conda-forge -c bioconda orthofinder=3.2 diamond famsa fasttree aster
-# -n 指定环境名；-c 指定软件源；aster 提供 astral-pro。
+# Check that the executable reports KT 1.7.0.
+./KT --version
 
-# 给拓扑分析单独安装发布版验证过的 EGT 和数值、绘图库。
+# Install OrthoFinder 2.5.5, JCVI, HMMER and the R plotting tools for reconstruction.
+conda env create -f KaryoTrace-v1.7.0/environment.yml
+# -f reads the release environment definition, which names the environment karyotrace.
+
+# Copy the environment so projection also has HMMER, JCVI and the plotting tools.
+conda create -n kt-project --clone karyotrace
+# -n names the new environment. --clone selects the environment to copy.
+
+# Install OrthoFinder 3 and its alignment and tree tools in the projection environment.
+conda install -n kt-project -c conda-forge -c bioconda orthofinder=3.2 diamond famsa fasttree aster
+# -n selects kt-project. Each -c adds a channel. The aster package provides astral-pro.
+
+# Create a separate environment for MLT, MGT and stable-pair analysis.
 conda create -n kt-egt -c conda-forge python=3.12 pip
-conda run -n kt-egt python -m pip install -r "$kt_pkg/requirements-egt.txt"
-# conda run -n 在指定环境执行命令；-r 读取固定版本的依赖清单。
+# -n names the environment. -c selects the software channel.
 
-# 激活主环境，让 KT 找到二进制程序以及另两个环境的正确入口。
-conda activate karyotrace
-export PATH="$kt_pkg/target/release:$PATH"
-export KT_ORTHOFINDER="$(conda run -n kt-of3 which orthofinder)"
-export KT_EGT_PYTHON="$(conda run -n kt-egt python -c 'import sys; print(sys.executable)')"
+# Install the release's pinned EGT and plotting dependencies in kt-egt.
+conda run -n kt-egt python -m pip install -r KaryoTrace-v1.7.0/requirements-egt.txt
+# conda run -n selects the environment. -m pip runs pip. -r reads the requirements file.
 
-# 初始化 ETE 的 NCBI 分类数据库，用来解析物种名、类群和系统发育权重。
-"$KT_EGT_PYTHON" -c 'from ete4 import NCBITaxa; NCBITaxa()'
-# -c 执行引号内的 Python 代码。首次建立本地分类库需要联网。
-
-# 确认实际调用的 KT 版本；任意模块可用 --help 查询选项。
-KT --version
+# Initialize the NCBI taxonomy used to resolve species and clades. This needs internet access on first use.
+conda run -n kt-egt python -c 'from ete4 import NCBITaxa; NCBITaxa()'
+# -c runs the quoted Python statement.
 ```
 
-重新打开终端后，激活主环境并恢复上述路径变量。`hmmbuild` 和 `hmmsearch` 应能在主环境直接调用。路线二的 `akr` 命令会单独选用主环境的 OrthoFinder 2.5.5。
+Install once. Each workflow below activates the appropriate environment for the next step.
 
 </details>
 
-**两条路线使用同一种样本清单格式。** 每个物种一行，字段间用真正的 **Tab** 分隔；相对路径从清单所在目录解析。下例可直接作为 `targets.conf` 的模板，文件名按自己的数据修改。五个目标物种中有三个毛茛科和两个其他科，可以跑完本教程的全部分析。
+### Prepare the target species list
+
+Save the following **tab-separated** example as `targets.conf` beside `./KT`. Use a real tab between columns, one row per species, and paths relative to the list's directory. Replace example filenames with your own. The five targets include three Ranunculaceae species and two species from other families, enough to run every step.
 
 ```tsv
 species	gff	protein	ploidy	fai
@@ -73,96 +82,106 @@ Berberis_thunbergii	data/Berberis_thunbergii/genes.gff3	data/Berberis_thunbergii
 Papaver_rhoeas	data/Papaver_rhoeas/genes.gff3	data/Papaver_rhoeas/proteins.fa	2	data/Papaver_rhoeas/genome.fa.fai
 ```
 
-- **`species`** 使用唯一的字母、数字或下划线名称，如 `Aquilegia_kansuensis`。拓扑模块会把下划线换成空格并查询 NCBI 分类库。如果用组装代号，可给三个拓扑模块传 `--taxa aliases.tsv`，表头为 `Species` 和 `TaxID`，用 Tab 分隔。
-- **`gff`、`protein`** 使用同一版注释的 GFF3 和蛋白 FASTA。每个物种选一个代表单倍型，保留核染色体及其对应注释和蛋白，先去除未挂载 scaffold。KT 通过 GFF3 的基因、转录本和 CDS 标识关联蛋白；同一基因有多个可匹配蛋白时，保留最长的一个。
-- **`ploidy`** 填正整数。换数据时按自己的祖先节点和共线性证据填写。
-- **`fai`** 推荐提供来自同一组装的 FASTA 索引，染色体名须与 GFF3 一致。可用 `samtools faidx data/Aquilegia_kansuensis/genome.fa` 生成示例中的 `.fai`。省略第五列时，KT 优先采用 GFF3 的 `##sequence-region`，缺失时用末端注释坐标估计长度；绘制整条染色体时应优先使用真实长度。
+- **species** — Use a unique name made of letters, digits or underscores. The topology modules translate underscores to spaces for NCBI taxonomy lookup. For assembly aliases, supply `--taxa aliases.tsv` to all three modules. The tab-separated header is `Species` followed by `TaxID`.
+- **gff and protein** — Use a GFF3 and protein FASTA from the same annotation release. Keep one representative haplotype and the nuclear chromosomes, with matching annotations and proteins. Remove unplaced scaffolds. KT links protein IDs through the GFF3 gene, transcript and CDS records and retains the longest matching protein per gene.
+- **ploidy** — Enter a positive integer supported by synteny and duplication history for your target ancestor.
+- **fai** — Supply the FASTA index from the same assembly, with chromosome names matching the GFF3. For example, `samtools faidx data/Aquilegia_kansuensis/genome.fa` creates the index named above. If you omit the fifth column, KT reads GFF3 sequence-region lengths where available and otherwise estimates length from the last annotation. Use the assembly index to paint chromosomes to their true ends.
 
-下面从**保存清单的工作目录**执行命令。示例中的 `ag/`、`data/` 和输出目录均相对于这个目录。首次分析请为重建、建库、投射及三个拓扑分析分别选择新的输出目录。每次运行的日志路径会显示在终端，详细日志在 `KT_logs/`。
+Use fresh output directories for reconstruction, database creation, projection and each topology analysis. Each KT command prints its log path. Detailed logs are in `KT_logs/`.
 
 <a id="with-db"></a>
 
-## 路线一：已有祖先核型库，从 KT project 开始
+## Workflow 1. Project genes onto an existing ancestor
 
-### 1. 将目标物种投射到核心集
+### 1. Map targets to the core set
 
-这里的“库”指 `KT makeag` 生成的**完整数据库目录**。双库包含 `backbone/`、`enriched/` 和 `shared/`。例如 `ag/ranunculales/backbone/` 中有 `reference.ag`（位点、CAR、供体基因与坐标）和 `reference.hmm`（蛋白搜索模型）。复制数据库时保留整套目录及符号链接。若手中只有一个 `.ag` 文件，请先向提供者取得同一版配套库，后面的自动投射还要读取 HMM 和供体证据。
+Place the **complete database directory** from `KT makeag` at `ag/ranunculales/`. A dual-set database contains `backbone/`, `enriched/` and `shared/`. For example, `backbone/reference.ag` records loci, CARs and donor gene coordinates, and `backbone/reference.hmm` contains the corresponding protein profiles. Preserve symbolic links when copying. If you received only a `.ag` file, obtain the matching profiles and donor evidence before starting.
 
-若收到的是单集库，可将下文的 `ag_dir` 直接指向含 `karyotype.txt` 的目录。文件内容为 `backbone` 时原样使用示例；若只有 `enriched`，则在投射、核型图、点图以及 MLT、MGT、stable 命令中统一指定 `--karyotype enriched`，结果对应扩展集。
-
-```bash
-# 设置已有数据库和本次投射目录。
-ag_dir=ag/ranunculales
-proj_dir=results/with-db/project
-
-# 搜索目标蛋白，结合直系同源和共线性证据，将现代基因分配到祖先位点。
-KT project -c targets.conf --database "$ag_dir" --karyotype backbone -o "$proj_dir" -t 16
-# -c 是目标物种清单；--database 是已有数据库目录。
-# --karyotype backbone 明确使用核心集。project 直接读取双库根目录时默认选 enriched。
-# -o 是新建的投射目录；-t 是线程数，请按机器资源调整。
-```
-
-先打开 `$proj_dir/modern/Aquilegia_kansuensis.tsv`。一行对应一个已分配现代基因，`GeneName`、`ChrName`、`Start`、`Stop` 给出其身份和位置，`Orthogroup` 保存 KT 祖先位点 ID，`AncestorCAR` 是该位点所属的 CAR。自动投射的分类和邻域冲突统计见 `$proj_dir/of_projection/summary.tsv`。单个物种也可以完成投射和下一步的两种图。
-
-### 2. 绘制核型图和共线性点图
+For a single-set database, give `--database` the directory containing `karyotype.txt`. If it contains `backbone`, follow the core-set example. If it contains `enriched`, use `--karyotype enriched` consistently for projection, painting, dot plots and all three topology modules.
 
 ```bash
-# 将祖先和各目标物种的染色体按 CAR 着色。
-KT karplot -c targets.conf -o "$proj_dir" --karyotype backbone
-# -c 选择要画的物种；-o 指向上一步已完成的投射目录；--karyotype 须与投射层级一致。
+# Activate OrthoFinder 3, HMMER and the plotting tools.
+conda activate kt-project
 
-# 绘制每个目标物种与祖先之间的共线性点图。
-KT dotplot -c targets.conf -o "$proj_dir" --karyotype backbone --limit-length 10
-# -c、-o、--karyotype 与上面相同；--limit-length 10 要求至少 10 个连续同 CAR 的已映射基因形成区段种子。
+# Search target proteins and use orthology and synteny to assign modern genes to ancestral loci.
+./KT project -c targets.conf --database ag/ranunculales --karyotype backbone -o results/with-db/project -t 16
+# -c reads the target list. --database points to the existing database.
+# --karyotype backbone selects the core set. Projection from a dual-set root defaults to enriched.
+# -o names a fresh projection directory. -t gives the number of threads.
 ```
 
-- **核型图**在 `$proj_dir/karplot/`，先看 `Ancestor.pdf` 的 CAR 配色，再看 `Aquilegia_kansuensis.pdf` 的现代染色体。如果投射表包含区域复核字段 `BlockCAR`，现代核型图用它着色，否则使用 `AncestorCAR`。
-- **点图**在 `$proj_dir/dotplot_wgdi10/Aquilegia_kansuensis.pdf`，包含按位点顺序和按坐标展示的两个面板。一个点连接一个祖先位点与一个现代基因；连续正、反斜线均可表示保留的共线性。想查看所有映射点，可将 `--limit-length` 改为 `1`，另存到 `dotplot_wgdi1/`。这个参数只影响点图。
+Open `results/with-db/project/modern/Aquilegia_kansuensis.tsv`. Each row is one assigned gene. `GeneName`, `ChrName`, `Start` and `Stop` identify the modern gene and its coordinates. `Orthogroup` holds the full KT ancestral locus ID and `AncestorCAR` gives its CAR. The projection and neighborhood-conflict counts are in `results/with-db/project/of_projection/summary.tsv`. One target genome is sufficient for projection and both plots below.
 
-### 3. 绘制 MLT 和 MGT 拓扑图
-
-两者共用同一份证据：对每个现代基因组，统计两个核心位点落在同一条染色体时的物理距离。某位点在该基因组缺失或有多个不同的候选拷贝时，该基因组不提供涉及该位点的距离。其他基因组能唯一定位的拷贝仍参与分析。
+### 2. Paint chromosomes and draw synteny dot plots
 
 ```bash
-# 将在毛茛目基因组中具有相似距离格局的祖先位点投影到二维平面。
-KT mlt --database "$ag_dir" --project "$proj_dir" --clade Ranunculales -o results/with-db/mlt
-# --database 读取同一核心库；--project 提供现代基因坐标；--clade 选择参与加权的类群；-o 指定新的 MLT 目录。
+# Paint the ancestor and each target genome by CAR.
+./KT karplot -c targets.conf -o results/with-db/project --karyotype backbone
+# -c selects the species. -o reads the completed projection. --karyotype selects the projected set.
 
-# 按全基因组的位点对距离比较本次投射的全部物种。
-KT mgt --database "$ag_dir" --project "$proj_dir" -o results/with-db/mgt
-# --database 和 --project 与 MLT 相同；-o 指定新的 MGT 目录。
+# Plot ancestral loci against modern genes for each target.
+./KT dotplot -c targets.conf -o results/with-db/project --karyotype backbone --limit-length 10
+# -c, -o and --karyotype select the same inputs. --limit-length 10 seeds a block with at least ten consecutive mapped genes assigned to the same CAR.
 ```
 
-| 打开哪个文件 | 图中一个点代表什么 | 怎么读 |
+- **Chromosome painting.** Start with `results/with-db/project/karplot/Ancestor.pdf` for the CAR colors and open `results/with-db/project/karplot/Aquilegia_kansuensis.pdf` for the modern chromosomes. The painting uses the locally reviewed assignment `BlockCAR` when available and otherwise uses `AncestorCAR`.
+- **Dot plot.** Open `results/with-db/project/dotplot_wgdi10/Aquilegia_kansuensis.pdf`. The two panels show gene order and coordinates. Each point links an ancestral locus to a modern gene. Runs of either slope can indicate conserved synteny. To inspect all mapped points, repeat the command with `--limit-length 1` and open `dotplot_wgdi1/` in the same projection directory. This setting affects the dot plot only.
+
+### 3. Compare ancestral loci with MLT and genomes with MGT
+
+For each modern genome, KT measures the physical distance between two core loci when both map uniquely to the same chromosome. If a locus is missing or has multiple distinct candidates in that genome, the other genomes with unique placements can still contribute distances for that pair.
+
+```bash
+# Activate EGT for topology and stable-pair analysis.
+conda activate kt-egt
+
+# Embed ancestral loci using distance patterns across Ranunculales.
+./KT mlt --database ag/ranunculales --project results/with-db/project --clade Ranunculales -o results/with-db/mlt
+# --database selects the core reference by default. --project supplies modern coordinates.
+# --clade selects the samples for phylogenetic weighting. -o names a fresh MLT directory.
+
+# Compare all projected genomes by their locus-pair distance patterns.
+./KT mgt --database ag/ranunculales --project results/with-db/project -o results/with-db/mgt
+# --database and --project select the same inputs. -o names a fresh MGT directory.
+```
+
+| File to open | What one point means | How to read the plot |
 | --- | --- | --- |
-| `results/with-db/mlt/mlt.html` | 一个祖先位点，按 CAR 着色 | 观察哪些位点在所选物种中保留相似的距离格局。`mlt.df` 保存坐标，`mlt.npz` 保存按系统发育权重汇总的位点矩阵。 |
-| `results/with-db/mgt/mgt.html` | 一个基因组 | 彼此靠近的点在本次分析中具有相似的基因排列格局。坐标见 `mgt.df`；结合 `samples.tsv` 的 `Unique`、`Ambiguous`、`Missing` 评估各物种的可用证据。 |
+| `results/with-db/mlt/mlt.html` | An ancestral locus, colored by CAR | Nearby loci have similar distance patterns across the chosen samples. `mlt.df` contains the coordinates and `mlt.npz` the phylogenetically weighted locus matrix. |
+| `results/with-db/mgt/mgt.html` | A genome | Nearby genomes have similar locus arrangements in this analysis. Use `mgt.df` for coordinates and the `Unique`, `Ambiguous` and `Missing` columns of `samples.tsv` to check how much evidence each genome contributed. |
 
-MLT 的所选类群至少要包含 2 个样本，且需至少 4 个祖先位点；MGT 至少需要 4 个基因组。UMAP 默认种子为 42，邻居数取 30 与“点数减一”中的较小值，因此本例的五物种 MGT 使用 4 个邻居。UMAP 坐标轴没有物理单位，物种分化时间需由独立的系统发育分析估计。多倍体可能只有少量位点能唯一定位；此时 MGT 中的位置可能受缺失模式影响。三个拓扑模块默认取核心集，兄弟输出目录会复用同一份 `.kt-egt/` 缓存。位点对数量随位点数平方增长；空间紧张时，可为三个模块指定同一个 `--cache /path/to/cache`。显式传入 `--project` 会分析投射样本，省略时则分析库中的参考物种。
+MLT requires at least two samples in the selected clade and four ancestral loci. MGT requires at least four genomes. The default UMAP seed is 42, and the neighborhood size is the smaller of 30 and the number of points minus one. This five-genome MGT uses four neighbors. UMAP axes have no physical units. A polyploid genome with few uniquely placed loci can be sensitive to missing data.
 
-### 4. 识别稳定基因对，并在甘肃耧斗菜上画图
+All three topology modules default to the core set. With matching inputs and sibling output directories, they share a `.kt-egt/` distance cache. The number of pairs grows quadratically with the locus count. To choose a shared cache location explicitly, pass `--cache results/topology-cache` to each module. Supplying `--project` selects projected genomes. Omitting it selects the database donors.
+
+### 4. Identify stable pairs and draw them on *Aquilegia kansuensis*
 
 ```bash
-# 比较毛茛科与其余目标物种的位点间距变异，在甘肃耧斗菜染色体上画弧线。
-KT stable --database "$ag_dir" --project "$proj_dir" \
+# Compare distance variation inside and outside Ranunculaceae and draw the stable pairs.
+./KT stable --database ag/ranunculales --project results/with-db/project \
   --clade Ranunculaceae --reference Aquilegia_kansuensis -o results/with-db/stable
-# --clade 定义内群，投射清单中的其余样本构成外群，两组各至少需要 2 个基因组。
-# --reference 必须与清单中的样本名完全相同，决定弧线画在哪个基因组上。
-# --database、--project 与上一步相同；-o 指定新的稳定对结果目录。
+# --clade defines the ingroup. The other projected samples form the outgroup. Each group needs at least two genomes.
+# --reference selects the genome for drawing arcs and must match a species name in the list.
+# --database and --project reuse the same inputs. -o names a fresh stable-pair directory.
 ```
 
-本例中内群是三个毛茛科物种，外群是同属毛茛目的日本小檗和虞美人。EGT 默认要求内群观测比例至少 50%，并用两组距离标准差的对数比衡量稳定性；标准化得分低于 −2 的位点对标记为 `stable_in_clade`。
+Here the ingroup contains the two *Aquilegia* species and *Coptis chinensis*. The outgroup contains *Berberis thunbergii* and *Papaver rhoeas*. EGT requires at least 50% ingroup occupancy by default. It compares the standard deviations of pair distances inside and outside the clade using their log ratio. A standardized score below −2 marks a pair as `stable_in_clade`.
 
-- `classification/unique_pairs.tsv` 包含各类标记，筛选 **`stable_in_clade == 1`** 得到统计稳定对；`classification/summary_stats.tsv` 给出内外群样本数和各类别总数。
-- `stable-all.pdf` 展示两端均可在参考基因组唯一定位、且位于同一染色体不同坐标的所有稳定对。`stable-representative.pdf` 每条染色体最多画 30 条代表弧线，下方两轨为各 CAR 的窗口位点数和比例。因此“统计稳定对”“可画的稳定对”“代表弧线”是三个不同的计数。上述文件均在 `results/with-db/stable/` 下。
+In `results/with-db/stable/`, use these outputs to distinguish statistical support from what can be drawn on the reference.
+
+| Output | What it contains |
+| --- | --- |
+| `classification/unique_pairs.tsv` | Pair classifications. Select rows with `stable_in_clade == 1` to obtain the statistical stable pairs. `classification/summary_stats.tsv` gives group sizes and class totals. |
+| `stable-all.pdf` | All stable pairs whose two loci map uniquely to distinct positions on the same reference chromosome. |
+| `stable-representative.pdf` | Up to 30 representative arcs per chromosome. The two lower tracks show the count and proportion of loci from each CAR in genomic windows. |
 
 <a id="from-genomes"></a>
 
-## 路线二：没有祖先核型库，从 KT akr 开始
+## Workflow 2. Reconstruct the ancestor and build a database
 
-### 1. 选参考物种，重建祖先核型
+### 1. Choose donors and reconstruct the ancestral karyotype
 
-准备两张表：`donors.conf` 用来重建祖先，`targets.conf` 用来分析目标物种，可直接沿用前面的五物种示例。**`akr` 至少需要 5 个参考物种**。选择覆盖目标祖先两个子分支、且保留足够染色体共线性的基因组。下面是完整的七物种 `donors.conf` 示例，布局与 `targets.conf` 一致。
+Use `donors.conf` for reconstruction and the five-species `targets.conf` above for projection. **Reconstruction requires at least five donor species.** Choose genomes that cover both branches descending from the target ancestral node and retain enough chromosome-scale synteny. Save this seven-donor example as a tab-separated `donors.conf`.
 
 ```tsv
 species	gff	protein	ploidy	fai
@@ -176,92 +195,96 @@ Ranunculus_sardous	data/Ranunculus_sardous/genes.gff3	data/Ranunculus_sardous/pr
 ```
 
 ```bash
-# 设置重建结果、待建数据库和后续目标投射的独立目录。
-akr_dir=results/from-genomes/akr
-ag_dir=ag/new-ranunculales
-proj_dir=results/from-genomes/project
+# Activate OrthoFinder 2.5.5 and the reconstruction tools.
+conda activate karyotrace
 
-# 使用参考物种从头计算同源家族和共线性，重建、富集并排序祖先位点。
-KT_ORTHOFINDER="$(command -v orthofinder)" KT akr -c donors.conf -o "$akr_dir" -t 16
-# 临时指定当前 karyotrace 主环境的 OrthoFinder 2.5.5，仅对这一次 akr 生效。
-# -c 是参考物种清单；-o 是新的重建目录；-t 设置上游分析的线程预算。
+# Infer gene families and synteny, reconstruct CARs, then enrich and order their loci.
+./KT akr -c donors.conf -o results/from-genomes/akr -t 16
+# -c reads the donor list. -o names a fresh reconstruction directory. -t sets the upstream thread budget.
 ```
 
-`akr` 自动运行同源推断、共线性分析、串联重复处理、骨架筛选、CAR 聚类、位点富集和排序。完成后先检查以下输出：
+The reconstruction handles tandem duplicates, selects backbone loci and clusters them into CARs before enrichment and ordering. Inspect these files under `results/from-genomes/akr/`.
 
-| 重建目录下的文件 | 用途 |
+| File | What to check |
 | --- | --- |
-| `backbone/ancestor.txt`、`ancestor.txt` | 前者是核心集，后者是扩展集。用完整祖先位点 ID 对照两个集合，各集合的位点排名可以不同。 |
-| `backbone/modern/<物种>.tsv`、`modern/<物种>.tsv` | 查看一个祖先位点在参考物种中对应哪些现代基因及其坐标。 |
-| `cluster/*.pdf` | 查看染色体热图、K 值、层次聚类、轮廓系数、PCA 及两张 OG 热图。可从 `optimal_k.pdf` 和 `silhouette.pdf` 开始。 |
-| `metrics/native_cluster_dunn.tsv`、`metrics/final_chromosome_quality.tsv` | 分别查看全局染色体聚类 Dunn 指数和各 CAR 的核心种子质量指标。 |
-| `backbone/locus_order.tsv`、`backbone/guide_scores.tsv` | 查看核心集的祖先位点排序及参考物种提供的排序证据。 |
+| `backbone/ancestor.txt` and `ancestor.txt` | Core and extended ancestral loci, respectively. Match by full locus ID across sets. Ranks can differ. |
+| `backbone/modern/Euptelea_pleiosperma.tsv` and `modern/Euptelea_pleiosperma.tsv` | Modern genes in a donor genome, their coordinates and their assigned ancestral loci in each set. |
+| `cluster/optimal_k.pdf` and `cluster/silhouette.pdf` | Choice of K and cluster separation. The same directory contains the chromosome heatmap, dendrogram, PCA and two OG heatmaps. |
+| `metrics/native_cluster_dunn.tsv` and `metrics/final_chromosome_quality.tsv` | Global chromosome-clustering Dunn index and per-CAR core-seed quality, respectively. |
+| `backbone/locus_order.tsv` and `backbone/guide_scores.tsv` | Core locus order and the evidence contributed by donor genomes. |
 
-**什么时候用 `KT order`？** 常规重建已经为两个集合排序，可直接建库。如果要用另一套参考物种共线性证据复核核心位点顺序，可单独运行下面的可选步骤。它将结果写入独立目录，后续建库示例仍使用 `akr` 发布的顺序。
+**When to use KT order.** Reconstruction already orders both sets. To inspect the core order separately or evaluate another set of donor synteny blocks, run the optional command below. It writes a separate result. The database example uses the order from `akr`.
 
 ```bash
-# 可选：用参考物种两两共线性区块复算核心集排序。
-KT order --karyotype backbone --ancestor "$akr_dir/backbone/ancestor.txt" \
-  --modern "$akr_dir/backbone/modern" --synteny "$akr_dir/synteny" \
+# Optionally recalculate the core locus order from pairwise donor synteny.
+./KT order --karyotype backbone --ancestor results/from-genomes/akr/backbone/ancestor.txt \
+  --modern results/from-genomes/akr/backbone/modern --synteny results/from-genomes/akr/synteny \
   -o results/from-genomes/order-check
-# --ancestor 和 --modern 来自同一次参考重建；--synteny 是参考物种间的区块目录。
-# --karyotype 选择核心集；-o 是本次排序的新目录，含 ancestor.txt 和 locus_order.tsv。
+# --karyotype selects the core. --ancestor and --modern read the same reconstruction.
+# --synteny reads donor blocks. -o receives ancestor.txt and locus_order.tsv for this check.
 ```
 
-### 2. 画参考物种的图，构建可投射的数据库
+### 2. Plot the donor genomes and build a reusable database
 
 ```bash
-# 绘制重建核心集及七个参考物种的核型图。
-KT karplot -c donors.conf -o "$akr_dir" --karyotype backbone
-# -c 使用供体清单；-o 读取已有重建；--karyotype backbone 将图写入 backbone/karplot/。
+# Paint the reconstructed core and the seven donor genomes.
+./KT karplot -c donors.conf -o results/from-genomes/akr --karyotype backbone
+# -c reads the donor list. -o reads the reconstruction. --karyotype backbone writes plots under backbone/karplot/.
 
-# 绘制参考物种相对于重建祖先的点图。
-KT dotplot -c donors.conf -o "$akr_dir" --karyotype backbone --limit-length 10
-# -c、-o 和 --karyotype 与上面相同；--limit-length 10 的图写入 backbone/dotplot_wgdi10/。
+# Draw donor-to-ancestor dot plots.
+./KT dotplot -c donors.conf -o results/from-genomes/akr --karyotype backbone --limit-length 10
+# -c, -o and --karyotype reuse the donor inputs. --limit-length 10 writes plots under backbone/dotplot_wgdi10/.
 
-# 从已完成的重建同时生成核心库、扩展库和共享供体证据。
-KT makeag -c donors.conf -o "$akr_dir" --database "$ag_dir" -t 16
-# -c 须与重建时的参考清单一致；此处 -o 指向已完成的重建目录。
-# --database 才是本步新建的数据库目录；-t 分配给 OrthoFinder 3 和模型训练。
+# Activate OrthoFinder 3 and HMMER for database creation.
+conda activate kt-project
+
+# Build both databases and their shared donor evidence from the completed reconstruction.
+./KT makeag -c donors.conf -o results/from-genomes/akr --database ag/new-ranunculales -t 16
+# -c must match the reconstruction donor list. Here -o reads the completed reconstruction.
+# --database names the new database directory. -t allocates threads to OrthoFinder 3 and profile training.
 ```
 
-建库后应能找到 `$ag_dir/backbone/reference.ag`、`$ag_dir/backbone/reference.hmm`、对应的 `enriched/` 文件和 `shared/orthofinder_core/`。若要查看扩展集的核型图和点图，可将上面的两条绘图命令改用 `--karyotype enriched`，图件会写在重建根目录相应的子目录中。
+Check for `ag/new-ranunculales/backbone/reference.ag`, `ag/new-ranunculales/backbone/reference.hmm`, the matching files in `enriched/`, and `shared/orthofinder_core/` inside the database. To plot the extended set, repeat the two plotting commands with `--karyotype enriched`. Those figures go under the reconstruction root.
 
-### 3. 投射目标物种，绘制现代核型图和点图
+### 3. Project the target genomes and plot their chromosomes
 
 ```bash
-# 将 targets.conf 中的目标基因组投射到刚构建的核心库。
-KT project -c targets.conf --database "$ag_dir" --karyotype backbone -o "$proj_dir" -t 16
-# -c 从本步开始改用目标清单；--database 是上一步的新库；-o 是新的投射目录。
+# Map the genomes listed in targets.conf onto the newly built core reference.
+./KT project -c targets.conf --database ag/new-ranunculales --karyotype backbone -o results/from-genomes/project -t 16
+# -c now reads the target list. --database is the newly built database. --karyotype selects the core.
+# -o starts a fresh projection directory. -t sets the number of threads.
 
-# 用目标物种的投射结果绘制染色体核型图。
-KT karplot -c targets.conf -o "$proj_dir" --karyotype backbone
-# -o 指向投射结果；--karyotype 与投射时保持一致。
+# Paint the target genomes from their projected assignments.
+./KT karplot -c targets.conf -o results/from-genomes/project --karyotype backbone
+# -c selects the targets. -o reads the projection. --karyotype matches the projected set.
 
-# 对相同目标基因组绘制祖先位点与现代基因的共线性点图。
-KT dotplot -c targets.conf -o "$proj_dir" --karyotype backbone --limit-length 10
-# --limit-length 控制点图使用的最小区段种子长度；其余参数与核型图相同。
+# Draw target-to-ancestor dot plots.
+./KT dotplot -c targets.conf -o results/from-genomes/project --karyotype backbone --limit-length 10
+# --limit-length specifies the minimum block seed length. The other inputs match the painting command.
 ```
 
-此时已有两套现代物种图：`$akr_dir/backbone/karplot/` 中是**参与重建的参考物种**，`$proj_dir/karplot/` 中是**新投射的目标物种**。相应点图在各自的 `dotplot_wgdi10/`。后续要比较哪批基因组，就给拓扑模块提供那批物种的坐标。
+Compare `results/from-genomes/akr/backbone/karplot/` for the **reconstruction donors** with `results/from-genomes/project/karplot/` for the **projected targets**. Each has a sibling `dotplot_wgdi10/` directory.
 
-### 4. 比较目标物种的拓扑，最后分析稳定基因对
+### 4. Compare the targets and draw clade-stable pairs
 
-以下命令比较五个**目标物种**。如果只分析建库的参考物种，建库后也可以直接运行这三个模块并省略 `--project`。此时须从供体中选绘图参考，并重新核对分组数量；本例的七个供体只有一个属于毛茛科，且不含甘肃耧斗菜，所以本例的稳定对分析使用目标投射。
+The following commands use the five projected genomes. For a donor-only comparison, omit `--project`, select a drawing reference from the donors, and check the group sizes again. The seven example donors include just one Ranunculaceae species. The target panel supplies three and includes *A. kansuensis* for the arc plot.
 
 ```bash
-# 以毛茛目样本汇总位点间距离，生成祖先位点的交互图。
-KT mlt --database "$ag_dir" --project "$proj_dir" --clade Ranunculales -o results/from-genomes/mlt
-# --database 使用新建库；--project 选定目标坐标；--clade 选取加权样本；-o 是新结果目录。
+# Activate EGT for topology and stable-pair analysis.
+conda activate kt-egt
 
-# 比较同一批目标基因组，生成每个基因组一个点的交互图。
-KT mgt --database "$ag_dir" --project "$proj_dir" -o results/from-genomes/mgt
-# --database 和 --project 与上一条一致，以便复用距离矩阵；-o 单独保存 MGT。
+# Summarize locus distances across Ranunculales and draw the interactive locus map.
+./KT mlt --database ag/new-ranunculales --project results/from-genomes/project --clade Ranunculales -o results/from-genomes/mlt
+# --database reads the new database. --project supplies the targets. --clade selects the weighted samples. -o names the MLT directory.
 
-# 将毛茛科与目内其他科比较，并把稳定对映射到甘肃耧斗菜。
-KT stable --database "$ag_dir" --project "$proj_dir" \
+# Compare the same targets and draw one point per genome.
+./KT mgt --database ag/new-ranunculales --project results/from-genomes/project -o results/from-genomes/mgt
+# --database and --project reuse the inputs and distance cache. -o names a separate MGT directory.
+
+# Compare Ranunculaceae with the other sampled families and draw stable pairs on A. kansuensis.
+./KT stable --database ag/new-ranunculales --project results/from-genomes/project \
   --clade Ranunculaceae --reference Aquilegia_kansuensis -o results/from-genomes/stable
-# --clade 是统计内群；--reference 是作图参考物种；-o 保存统计表和图件。
+# --clade defines the ingroup. --reference selects the drawing genome. -o receives the tables and figures.
 ```
 
-最终打开 `results/from-genomes/mlt/mlt.html`、`results/from-genomes/mgt/mgt.html` 和 `results/from-genomes/stable/stable-representative.pdf`。要核对每条参考染色体实际画了多少对，查看同一目录中的 `stable-all.chromosome_summary.tsv`；要找具体基因对，查看 `stable-all.mapped_stable_pairs.tsv.gz`，用祖先位点 ID 回查投射目录中的 `modern/Aquilegia_kansuensis.tsv` 即可得到现代基因 ID。
+Open `results/from-genomes/mlt/mlt.html`, `results/from-genomes/mgt/mgt.html` and `results/from-genomes/stable/stable-representative.pdf`. In `results/from-genomes/stable/`, use `stable-all.chromosome_summary.tsv` for the number of drawable pairs per chromosome and `stable-all.mapped_stable_pairs.tsv.gz` for individual pairs. Look up their full ancestral locus IDs in `results/from-genomes/project/modern/Aquilegia_kansuensis.tsv` to recover the modern gene IDs.
