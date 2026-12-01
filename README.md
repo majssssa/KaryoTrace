@@ -2,7 +2,9 @@
 
 [中文使用教程](README.zh-CN.md)
 
-KaryoTrace (`KT`) reconstructs ancestral chromosomes from modern genomes and maps genes from additional species onto those chromosomes. This guide uses **KT 1.7.0** and genomes from the order Ranunculales. Choose a workflow based on the data you have.
+KaryoTrace reconstructs ancestral karyotypes from modern genomes, maps genes to ancestral chromosomes, and visualizes conserved gene order with chromosome paintings and synteny dot plots.
+
+This guide uses **KT 1.7.0** and genomes from the order Ranunculales. Choose a workflow based on the data you have.
 
 | Starting material | Workflow |
 | --- | --- |
